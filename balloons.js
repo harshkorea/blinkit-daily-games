@@ -19,12 +19,29 @@ function season() {
   $(".close").onclick = home;
 }
 let tracker;
+async function loadHands(){
+ if(tracker)return;
+      let { HandLandmarker, FilesetResolver } =
+        await import("./vision/vision_bundle.mjs");
+      tracker ??= await HandLandmarker.createFromOptions(
+        await FilesetResolver.forVisionTasks("./vision"),
+        {
+          baseOptions: { modelAssetPath: "./vision/hand.task" },
+          runningMode: "VIDEO",
+          numHands: 1,
+          minHandDetectionConfidence: 0.32,
+          minHandPresenceConfidence: 0.32,
+          minTrackingConfidence: 0.4,
+        },
+      );
+}
+
 function setup(mode) {
   modal(
     "Balloon Blast",
     "<p>Move your index fingertip onto a balloon. Fold the other fingers. Camera video stays on your device.</p><p>Gold +30 · Black −10 · Other colours +10</p>",
     [
-      ["Allow camera", () => blast(mode, true)],
+      [finger.enabled()?"Continue with camera":"Allow camera", () => blast(mode, true)],
       ["Play by touch or mouse", () => blast(mode, false)],
       ["Back", route],
     ],
@@ -32,6 +49,9 @@ function setup(mode) {
   $(".close").onclick = home;
 }
 async function blast(mode, live) {
+  const currentCamera=live?finger.takeCamera():null;
+  if(!live)finger.stop();
+  finger.toggle.hidden=true;
   let id = session,
     media,
     raf,
@@ -50,6 +70,7 @@ async function blast(mode, live) {
     practice = false;
   function stop() {
     activeFrame = false;
+    finger.toggle.hidden=false;
     media?.getTracks().forEach((t) => t.stop());
     cancelAnimationFrame(raf);
     document.onvisibilitychange = null;
@@ -251,7 +272,7 @@ async function blast(mode, live) {
   if (live)
     try {
       status("Preparing camera and hand tracking…");
-      media = await navigator.mediaDevices.getUserMedia({
+      media = currentCamera || await navigator.mediaDevices.getUserMedia({
         video: { facingMode: "user", width: { ideal: 960 } },
         audio: false,
       });
@@ -261,19 +282,7 @@ async function blast(mode, live) {
       }
       v.srcObject = media;
       await v.play();
-      let { HandLandmarker, FilesetResolver } =
-        await import("./vision/vision_bundle.mjs");
-      tracker ??= await HandLandmarker.createFromOptions(
-        await FilesetResolver.forVisionTasks("./vision"),
-        {
-          baseOptions: { modelAssetPath: "./vision/hand.task" },
-          runningMode: "VIDEO",
-          numHands: 1,
-          minHandDetectionConfidence: 0.32,
-          minHandPresenceConfidence: 0.32,
-          minTrackingConfidence: 0.4,
-        },
-      );
+      await loadHands();
       if (!activeFrame) return;
     } catch (e) {
       console.warn(e);

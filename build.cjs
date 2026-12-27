@@ -9,6 +9,7 @@ for (const f of [
   "assets.js",
   "style.css",
   "balloons.js",
+  "pencil.mp3",
 ])
   fs.copyFileSync(f, out + "/" + f);
 for (const f of ["index.html", "style.css", "script.js"])
@@ -26,3 +27,4 @@ fs.writeFileSync(
   "<!doctype html><title>Not found</title><p>Page not found.</p>",
 );
 console.log("Ready", out);
+

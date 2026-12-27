@@ -210,6 +210,7 @@ function shelf() {
   list.onpointerup = () => (origin = null);
 }
 function route() {
+  finger.toggle.hidden=false;
   fx.hush();
   clean();
   clean = () => {};
@@ -277,7 +278,7 @@ $("#help").onclick = () =>
         "Tick each glass you drink.",
       ][active] ||
         "Pick a game. Scroll the shelf for more. Each completed game earns a check for today.") +
-      "</p>",
+      "</p><p><b>Optional fingertip mode</b> · Aim with your index finger. Touch your thumb to it, then release to select. Pinch twice for cards, Sudoku cells and digits. Hold a pinch to draw, slide the maze dot or turn a ring. Point at the top or bottom edge to scroll. Balloon Blast uses direct pointing.</p><p>Video stays on this device. Press Esc or Stop camera to return to mouse and touch.</p>",
   );
 function layout(title, info, body) {
   main.innerHTML =
@@ -627,9 +628,10 @@ function paint(i) {
       Math.floor(((e.clientY - a.top) * 680) / a.height),
     ];
   }
+  fx.preparePencil();
   canvas.onpointerdown = (e) => {
     if (!lines) return;
-    canvas.setPointerCapture(e.pointerId);
+    if(e.isTrusted) canvas.setPointerCapture(e.pointerId);
     h.push(snap());
     if (h.length > 16) h.shift();
     r = [];
@@ -682,7 +684,7 @@ function paint(i) {
       draw();
     }
   };
-  canvas.onlostpointercapture = () => (down = false);
+  canvas.onpointerup = canvas.onpointercancel = canvas.onlostpointercapture = () => {down=false;fx.stopPencil()};
   $("#finish").onclick = () => {
     done();
     modal("Your sketch is ready", "", [
@@ -818,6 +820,17 @@ function maze() {
   document
     .querySelectorAll(".arrows button")
     .forEach((b, i) => (b.onclick = () => move(d[i])));
+  let lastStep=0;
+  $(".maze").follow = (x,y,first) => {
+    const t=performance.now();
+    if (!first && t-lastStep<125) return;
+    const svg=$(".maze svg");
+    const p=new DOMPoint(x,y).matrixTransform(svg.getScreenCTM().inverse());
+    const [cx,cy]=xy(trail.at(-1)),dx=p.x-cx,dy=p.y-cy;
+    if(Math.max(Math.abs(dx),Math.abs(dy))<S*.54)return;
+    lastStep=t;
+    move(Math.abs(dx)>Math.abs(dy)?Math.sign(dx):14*Math.sign(dy));
+  };
   $(".maze").onclick = (e) => {
     let a = $(".maze svg").getBoundingClientRect(),
       [x, y] = xy(trail.at(-1)),
@@ -956,7 +969,7 @@ function lockGame(digits) {
     if(d<100||d>300)return;
     render();
     drag={id:e.pointerId,r:d>230?0:d>169?1:2,a,total:0,step:0};
-    dial.setPointerCapture(e.pointerId);
+    if(e.isTrusted) dial.setPointerCapture(e.pointerId);
     dial.style.cursor="grabbing";
   };
   dial.onpointermove=e=>{
@@ -1028,7 +1041,43 @@ const fx = (() => {
       display();
     }
   }
+  let pencil, pencilTimer, pencilReady;
+  function preparePencil(){
+    if(!ctx || pencilReady)return;
+    pencilReady=fetch("pencil.mp3").then(r=>r.arrayBuffer()).then(bytes=>ctx.decodeAudioData(bytes))
+      .then(buffer=>{pencil=buffer}).catch(()=>{pencilReady=null});
+  }
+  let stroke;
+  function stopPencil(){
+    clearTimeout(pencilTimer);
+    if(!stroke)return;
+    const {node,gain}=stroke;
+    stroke=null;
+    gain.gain.setTargetAtTime(0,ctx.currentTime,.009);
+    node.stop(ctx.currentTime+.04);
+  }
+  function scribble(){
+    preparePencil();
+    if(!pencil)return false;
+    if(!stroke){
+      const node=ctx.createBufferSource(),gain=ctx.createGain();
+      node.buffer=pencil;
+      node.loop=true;
+      node.loopStart=.22;
+      node.loopEnd=2.25;
+      gain.gain.value=0;
+      gain.gain.linearRampToValueAtTime(.7,ctx.currentTime+.012);
+      node.connect(gain).connect(output);
+      node.onended=()=>{gain.disconnect();node.disconnect()};
+      node.start(0,.24+Math.random()*1.1);
+      stroke={node,gain};
+    }
+    clearTimeout(pencilTimer);
+    pencilTimer=setTimeout(stopPencil,130);
+    return true;
+  }
   function hush() {
+    stopPencil();
     for (const s of voices) s.stop();
     voices.clear();
     last.clear();
@@ -1095,6 +1144,7 @@ const fx = (() => {
         hiss(480,260,.095,.23,.129,.008);
         break;
       case "scrub":
+        if(scribble())break;
         hiss(1650,2600,.102,.19,0,.013);
         for(let j=0;j<7;j++){
           const f=2250+Math.random()*3000;
@@ -1165,5 +1215,199 @@ const fx = (() => {
   });
   window.addEventListener("pagehide", hush);
   display();
-  return { play, hush, unlock };
+  return { play, hush, unlock, stopPencil, preparePencil };
 })();
+
+// Optional camera pointer. Mouse, touch and keyboard remain available.
+const finger = (() => {
+  const toggle = document.createElement("button");
+  toggle.id="fingerMode";
+  toggle.textContent="Fingertip";
+  toggle.title="Use your camera as a pointer";
+  $("#help").before(toggle);
+  toggle.setAttribute("aria-pressed","false");
+  const tip=document.createElement("div"), dot=document.createElement("div");
+  tip.id="fingerHint";
+  tip.setAttribute("role","status");
+  dot.id="fingerCursor";
+  const css=document.createElement("style");
+  css.textContent=`
+    .cameraChoice{margin-top:8px;color:#07582d;background:#eaf6e8;font-size:14px}
+    #fingerMode {background:#eaf6e8;color:#07582d;padding:10px 13px}
+    #fingerMode[aria-pressed=true]{background:#08773c;color:white}
+    #fingerHint,#fingerCursor{position:fixed;z-index:2147483646;pointer-events:none}
+    #fingerHint{bottom:6px;left:50%;transform:translateX(-50%);border-radius:18px;background:#102e22;color:white;font-size:13px;padding:6px 14px;text-align:center;width:max-content;max-width:96vw}
+    #fingerCursor{width:19px;height:19px;transform:translate(-50%,-50%);border-radius:50%;border:3px solid white;background:#0c5;box-shadow:0 0 0 2px #064,0 0 14px #0c5}
+    #fingerCursor[data-down=true]{background:#ffcb21;box-shadow:0 0 0 3px #583a01}
+    .airTarget{outline:3px solid #08773c!important;outline-offset:2px}
+    @media(max-width:830px){nav{flex-wrap:wrap;gap:6px;padding:8px 0}nav button,#fingerMode{font-size:13px;padding:8px}#nav b{display:none}}
+  `;
+  document.head.append(css);
+  let stream, video, frame, generation=0, last=-1, pos, hold, hover, tap, pressed=false, armed=false, missing, hintTimer;
+  const root=()=>dialog.open?dialog:document.body;
+  function hint(s){
+    if(tip.parentNode!==root())root().append(tip);
+    if(tip.textContent!==s)tip.textContent=s;
+  }
+  function mark(el){
+    if(hover===el)return;
+    hover?.classList.remove("airTarget");
+    hover=el;
+    if(el?.matches("button,a,input")&&!el.closest(".scene"))el.classList.add("airTarget");
+  }
+  function send(el,type,x,y){
+    el.dispatchEvent(new PointerEvent(type,{bubbles:true,clientX:x,clientY:y,pointerId:777,pointerType:"pen",buttons:type==="pointerup"?0:1}));
+  }
+  function release(cancel=false){
+    if(hold?.isConnected && hold.matches("canvas,.dial"))send(hold,cancel?"pointercancel":"pointerup",pos.x,pos.y);
+    hold=null;pressed=false;
+  }
+  function reset(){
+    release(true);mark(null);dot.remove();tap=pos=null;armed=false;
+  }
+  function stop(message){
+    generation++;
+    cancelAnimationFrame(frame);
+    clearTimeout(hintTimer);
+    reset();
+    stream?.getTracks().forEach(t=>t.stop());
+    if(video)video.srcObject=null;
+    video=stream=null;
+    toggle.textContent="Fingertip";
+    toggle.setAttribute("aria-pressed","false");
+    tip.remove();
+    if(message){hint(message);hintTimer=setTimeout(()=>tip.remove(),5000)}
+  }
+  function hit(x,y){
+    let el=document.elementFromPoint(x,y);
+    if(el?.tagName==="IFRAME"){
+      const box=el.getBoundingClientRect();
+      el=el.contentDocument?.elementFromPoint(x-box.left,y-box.top);
+    }
+    return el?.closest("button,a,input,.paper canvas,.maze,.dial");
+  }
+  function drag(el,x,y,first){
+    if(el.matches(".maze"))el.follow?.(x,y,first);
+    else if(el.matches("input[type=range]")){
+      const b=el.getBoundingClientRect();
+      el.value=+el.min+Math.min(1,Math.max(0,(x-b.left)/b.width))*(el.max-el.min);
+      el.dispatchEvent(new Event("input",{bubbles:true}));
+    }else send(el,first?"pointerdown":"pointermove",x,y);
+  }
+  function press(el,x,y,now){
+    if(!el || el.disabled)return;
+    if(el.matches(".maze,.dial,.paper canvas,input[type=range]")){
+      hold=el;drag(el,x,y,true);return;
+    }
+    if(el.matches("input[type=color]")){
+      const grid=document.createElement("div");
+      grid.style.cssText="display:grid;grid-template-columns:repeat(8,1fr);gap:5px";
+      modal("Choose a colour","",[["Back",()=>{}]]);
+      dialog.querySelector(".actions").before(grid);
+      for(let j=0;j<40;j++){
+        const b=document.createElement("button");
+        b.style.cssText="padding:0;height:36px;background:hsl("+45*(j%8)+" 80% "+(20+15*Math.floor(j/8))+"%)";
+        b.onclick=()=>{el.value="#"+b.style.backgroundColor.match(/\d+/g).map(n=>(+n).toString(16).padStart(2,"0")).join("");dialog.close()};
+        grid.append(b);
+      }
+      return;
+    }
+    if(el.matches(".memory button,.sudoku button,.pad button")){
+      if(tap?.el!==el||now-tap.time>1250){tap={el,time:now};return}
+    }
+    tap=null;
+    el.click();
+  }
+  function update(h,now){
+    if(!h){
+      missing??=now;
+      if(now-missing>150){reset();hint("Show one hand • Press Esc to stop the camera")}
+      return;
+    }
+    missing=null;
+    const dist=(a,b)=>Math.hypot((h[a].x-h[b].x)*video.videoWidth,(h[a].y-h[b].y)*video.videoHeight);
+    const ratio=dist(4,8)/Math.max(1,dist(5,17),dist(0,9)*.85);
+    const clamp=t=>Math.min(.999,Math.max(0,t));
+    const x=innerWidth*clamp((.84-h[8].x)/.68),y=innerHeight*clamp((h[8].y-.09)/.7);
+    const down=ratio < (pressed ? .59 : .34);
+    if(!pos)pos={x,y};
+    const k=Math.hypot(x-pos.x,y-pos.y)>45 ? .8 : .4;
+    if((!down||pressed)&&(!down||hold)){pos.x+=(x-pos.x)*k;pos.y+=(y-pos.y)*k}
+    if(dot.parentNode!==root())root().append(dot);
+    dot.style.left=pos.x+"px";dot.style.top=pos.y+"px";dot.dataset.down=down;
+    const target=hit(pos.x,pos.y);
+    mark(hold||target);
+    if(!down){
+      if(pressed)release();
+      armed=true;
+    }else if(!pressed&&armed){
+      pressed=true;
+      press(target,pos.x,pos.y,now);
+    }else if(hold?.isConnected)drag(hold,pos.x,pos.y,false);
+    if(!stream)return;
+    if(!down && (pos.y<15||pos.y>innerHeight-15)){
+      const f=$("iframe");
+      const w=dialog.open?dialog:f && document.elementFromPoint(pos.x,pos.y)===f ? f.contentWindow : window;
+      w.scrollBy(0,pos.y<15?-18:18);
+    }
+    hint(tap&&now-tap.time<1250?"Pinch again on the same tile":active===3||active===4?
+      "Double pinch a card, cell or digit • Esc stops camera":
+      "Pinch thumb + index to select • Hold to drag • Esc to stop");
+  }
+  async function start(){
+    const id=++generation;
+    toggle.textContent="Stop camera";toggle.setAttribute("aria-pressed","true");
+    fx.unlock();
+    hint("Starting camera… Mouse and touch still work");
+    try{
+      const cam=await navigator.mediaDevices.getUserMedia({video:{facingMode:"user",width:{ideal:960}},audio:false});
+      if(id!==generation){cam.getTracks().forEach(t=>t.stop());return}
+      stream=cam;
+      video=document.createElement("video");video.muted=true;video.playsInline=true;video.srcObject=cam;
+      await video.play();
+      if(id!==generation)return;
+      await loadHands();
+      if(id!==generation)return;
+      last=-1;
+      function loop(now){
+        if(id!==generation)return;
+        try{
+          if(video.readyState>=2 && video.currentTime!==last){
+            last=video.currentTime;
+            update(tracker.detectForVideo(video,now).landmarks[0],now);
+          }
+        }catch(e){console.warn(e);stop("Camera stopped • Use mouse or touch");return}
+        if(id===generation)frame=requestAnimationFrame(loop);
+      }
+      cam.getVideoTracks()[0].onended=()=>{if(id===generation)stop("Camera disconnected")};
+      frame=requestAnimationFrame(loop);
+    }catch(e){if(id===generation)stop("Camera unavailable • Mouse and touch are ready")}
+  }
+  function sync(){
+    const extra=dialog.querySelector(".cameraChoice");
+    if(extra)extra.textContent=toggle.textContent;
+  }
+  new MutationObserver(sync).observe(toggle,{childList:true});
+  new MutationObserver(()=>{
+    if(!dialog.open||dialog.querySelector(".cameraChoice")||active===0)return;
+    const extra=document.createElement("button");
+    extra.className="cameraChoice";
+    extra.textContent=toggle.textContent;
+    extra.onclick=()=>toggle.click();
+    dialog.append(extra);
+  }).observe(dialog,{attributes:true,attributeFilter:["open"],childList:true});
+  toggle.onclick=()=>toggle.getAttribute("aria-pressed")==="true"?stop():start();
+  addEventListener("keydown",e=>{if(e.key==="Escape"&&stream){e.preventDefault();stop()}});
+  addEventListener("pagehide",()=>stop());
+  document.addEventListener("visibilitychange",()=>{if(document.hidden)stop()});
+  addEventListener("hashchange",()=>{if(stream)reset()});
+  function takeCamera(){
+    const current=stream;
+    stream=null;
+    stop();
+    if(current)current.getVideoTracks()[0].onended=null;
+    return current;
+  }
+  return {stop, toggle, takeCamera, enabled:()=>!!stream};
+})();
+
