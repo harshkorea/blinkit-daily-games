@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="A playful hydration tracker inspired by hand-printed grocery bag art." />
+  <title>Hydration Tracker</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main class="tracker" aria-labelledby="page-title">
+    <header class="masthead">
+      <a class="brand" href="#top" aria-label="Blinkit-inspired hydration tracker home">
+        <span class="brand-mark">blink<span>it</span></span>
+        <span class="brand-tag">good things, faster</span>
+      </a>
+
+      <button class="reset-button" id="resetButton" type="button">
+        Reset day
+      </button>
+    </header>
+
+    <section class="hero" id="top">
+      <p class="eyebrow">A small daily game</p>
+      <h1 id="page-title">Hydration Tracker</h1>
+      <p class="intro">
+        Tap a glass each time you finish one. Eight little sips make a
+        well-watered day.
+      </p>
+    </section>
+
+    <section class="progress-section" aria-labelledby="progress-label">
+      <div class="progress-copy">
+        <p id="progress-label">Today’s tally</p>
+        <strong><span id="completedCount">0</span> / 8 glasses</strong>
+      </div>
+
+      <div
+        class="progress-track"
+        role="progressbar"
+        aria-valuemin="0"
+        aria-valuemax="8"
+        aria-valuenow="0"
+        aria-labelledby="progress-label"
+      >
+        <span class="progress-fill" id="progressFill"></span>
+      </div>
+    </section>
+
+    <section class="glasses-section" aria-label="Your eight glasses of water">
+      <p class="hint" id="interactionHint">Tick every glass you drink</p>
+      <div class="glass-grid" id="glassGrid"></div>
+    </section>
+
+    <section class="celebration" id="celebration" aria-live="polite" hidden>
+      <p class="celebration-star">✦</p>
+      <h2>You did it !</h2>
+      <p>Eight glasses down. Your future self says cheers.</p>
+    </section>
+
+    <footer class="footer">Made for small, refreshing wins.</footer>
+  </main>
+
+  <script src="script.js"></script>
+</body>
+</html>

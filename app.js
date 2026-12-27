@@ -1,0 +1,911 @@
+const $ = (s) => document.querySelector(s),
+  main = $("main"),
+  dialog = $("dialog"),
+  games = [
+    "Balloon Blast",
+    "Treasure Adventure",
+    "Colour Fill",
+    "Memory Match",
+    "Sudoku",
+    "Spot the Difference",
+    "Hydration",
+  ],
+  tips = [
+    "Clap to pop",
+    "Maze & code wheel",
+    "Colour a sketch",
+    "Find every pair",
+    "Solve the grid",
+    "Find five extras",
+    "Log eight glasses",
+  ],
+  desc = [
+    "1 min · Camera or touch",
+    "3 min · Daily puzzle",
+    "Creative break",
+    "2 min · Daily puzzle",
+    "5 min · Daily puzzle",
+    "3 illustrated scenes",
+    "Daily tracker",
+  ];
+const today = () => new Date().toDateString(),
+  key = () => "games-" + today(),
+  get = (k, f) => {
+    try {
+      return JSON.parse(localStorage.getItem(k)) ?? f;
+    } catch {
+      return f;
+    }
+  },
+  save = (k, v) => localStorage.setItem(k, JSON.stringify(v)),
+  shuffle = (a) => {
+    for (let i = a.length - 1; i > 0; i--) {
+      let j = Math.floor(Math.random() * (i + 1));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  };
+let active = -1,
+  clean = () => {},
+  paused = false,
+  session = 0,
+  startTime;
+function tick(fn, ms) {
+  let id = setInterval(() => {
+      if (!paused) fn();
+    }, ms),
+    old = clean;
+  clean = () => {
+    clearInterval(id);
+    old();
+  };
+}
+function status(msg) {
+  if ($("#status")) $("#status").textContent = msg;
+}
+function modal(title, body, actions = []) {
+  dialog.innerHTML =
+    '<button aria-label="Close" class=close>×</button><h2>' +
+    title +
+    "</h2>" +
+    body +
+    "<div class=actions></div>";
+  $(".close").onclick = () => dialog.close();
+  actions.forEach(([label, fn]) => {
+    let b = document.createElement("button");
+    b.innerHTML = label;
+    b.onclick = () => {
+      dialog.close();
+      fn();
+    };
+    $(".actions").append(b);
+  });
+  dialog.showModal();
+  paused = true;
+}
+dialog.onclose = () => (paused = dialog.open);
+function done() {
+  let s = get(key(), []);
+  if (!s.includes(active)) save(key(), [...s, active]);
+}
+function win(msg) {
+  done();
+  modal("Nice work!", "<p>" + msg + "</p>", [
+    ["Play again", route],
+    ["All games", home],
+  ]);
+}
+function home() {
+  if (
+    active === 6 &&
+    get("hydration-tracker-completed-glasses", []).length === 8
+  )
+    done();
+  location.hash = "";
+}
+function svgpic(d, v = "0 0 100 100") {
+  return (
+    '<svg viewBox="' +
+    v +
+    '" stroke="#1b3228" stroke-width="3" fill="none" stroke-linejoin="round">' +
+    d +
+    "</svg>"
+  );
+}
+function fruit(i) {
+  return svgpic(art[i]);
+}
+const covers = [
+  "<div class=bunch><i></i><i></i><i></i></div>",
+  svgpic(chest, "0 0 400 280"),
+  svgpic(
+    '<path fill="#ff8594" d="M6 29L37 6L56 30L30 59Z"/><path fill="#8bd585" d="M37 6L91 27L64 51L56 30Z"/><path fill="#ffdb35" d="M30 59L64 51L91 27V70L37 94L6 73V29Z"/><path fill="white" d="M29 84L38 62L86 10L98 20L49 74Z"/>',
+  ),
+  "<div class=duo>" + fruit(7) + fruit(7) + "</div>",
+  svgpic(
+    R(10, 10, 80, 80, cream, 5) +
+      P("M36 10V90M63 10V90M10 36H90M10 63H90") +
+      '<text x="16" y="30" stroke-width="1">5</text><text x="45" y="55" stroke-width="1">8</text><path fill="#ffd326" d="M48 97L52 77L91 30L101 42L64 88Z"/>',
+  ),
+  svgpic(
+    O(43, 42, 32, sun) +
+      O(43, 42, 24, white) +
+      P("M63 68L87 93L95 85L70 61Z", green) +
+      G(41, 41, 0.31, fish(red)),
+  ),
+  svgpic(
+    P("M20 11L29 89H72L81 11Z", white) +
+      P("M24 39Q40 28 54 39T77 39L72 89H29Z", "#68cdf7") +
+      O(50, 11, 30, white, 6) +
+      P("M40 61Q50 75 60 61") +
+      O(37, 52, 2, I) +
+      O(63, 52, 2, I),
+  ),
+];
+function shelf() {
+  let s = get(key(), []);
+  main.innerHTML =
+    '<section class=hero><div><b>YOUR DAILY BREAK</b><h1>Seven little wins.</h1>Pick a game and take a minute for yourself.</div><article><strong>Today’s progress</strong><b style="float:right">' +
+    s.length +
+    " of 7</b><div class=row>" +
+    games
+      .map(
+        (_, i) =>
+          '<i class="' +
+          (s.includes(i) ? "yes" : "") +
+          '">' +
+          (s.includes(i) ? "✓" : i + 1) +
+          "</i>",
+      )
+      .join("") +
+    "</div>" +
+    (s.length === 7
+      ? "All seven complete!"
+      : s.length
+        ? "Keep going. " + (7 - s.length) + " to go!"
+        : "Choose your first game.") +
+    "</article></section><div class=row><h2>Today’s games</h2><button id=prev>←</button><button id=next>More →</button>7 games</div><div class=shelf>" +
+    games
+      .map(
+        (g, i) =>
+          '<a draggable=false href="#' +
+          i +
+          '"><div class=cover style="background:' +
+          [
+            "#cbeaff",
+            "#ffe7a4",
+            "#ffe1b6",
+            "#d4edff",
+            "#e3dfed",
+            "#b4ebf1",
+            "#d9f2fa",
+          ][i] +
+          '">' +
+          covers[i] +
+          "</div><h3>" +
+          g +
+          "</h3>" +
+          tips[i] +
+          "<small>" +
+          desc[i] +
+          "</small><strong>" +
+          (s.includes(i) ? "✓ Play again" : "Play →") +
+          "</strong></a>",
+      )
+      .join("") +
+    "</div><footer>blinkit / games <span>Independent portfolio concept · Harsh Chaurasiya</span></footer>";
+  let list = $(".shelf");
+  $("#next").onclick = () => list.scrollBy({ left: 530, behavior: "smooth" });
+  $("#prev").onclick = () => list.scrollBy({ left: -530, behavior: "smooth" });
+  let origin;
+  list.onpointerdown = (e) => {
+    if (e.pointerType === "mouse") origin = [e.clientX, list.scrollLeft];
+  };
+  list.onpointermove = (e) => {
+    if (origin && e.buttons && Math.abs(e.clientX - origin[0]) > 6) {
+      list.setPointerCapture(e.pointerId);
+      list.scrollLeft = origin[1] + origin[0] - e.clientX;
+    }
+  };
+  list.onpointerup = () => (origin = null);
+}
+function route() {
+  clean();
+  clean = () => {};
+  dialog.close();
+  paused = false;
+  session++;
+  document.onkeydown = null;
+  active = /^#[0-6]$/.test(location.hash) ? +location.hash[1] : -1;
+  $("#nav").innerHTML =
+    active < 0
+      ? "<b>Games</b>"
+      : '<button onclick="home()">← All games</button> <b>' +
+        games[active] +
+        "</b>";
+  main.innerHTML = "";
+  scrollTo(0, 0);
+  if (active < 0) return shelf();
+  if (active === 6) {
+    if (get("glass-date", today()) !== today())
+      save("hydration-tracker-completed-glasses", []);
+    save("glass-date", today());
+    main.innerHTML =
+      '<iframe title="Hydration tracker" src="hydration/"></iframe>';
+    tick(() => {
+      if (get("hydration-tracker-completed-glasses", []).length === 8) done();
+    }, 250);
+    return;
+  }
+  [season, maze, colour, match, sudoku, spot][active]();
+}
+dialog.oncancel = (e) => {
+  if (dialog.querySelector(".season,.preview")) home();
+};
+window.onhashchange = route;
+window.onload = route;
+$("#help").onclick = () =>
+  modal(
+    "How to play",
+    "<p>" +
+      ([
+        "Select a season. Bring both hands together over a balloon and clap, or use touch mode. One open palm wipes away weather. Gold +30, regular +10, black −10.",
+        "Use arrows, WASD or tap the path. Collect the four clues and align the rings.",
+        "Select a sketch, pick a colour and drag the wand. Use Fill to colour an enclosed area.",
+        "Reveal two cards at a time and match all eight pairs.",
+        "Each row, column and box needs digits 1–9 without repeats. Select a cell then a number.",
+        "Tap the five extra objects in the copy.",
+        "Tick each glass you drink.",
+      ][active] ||
+        "Pick a game. Scroll the shelf for more. Each completed game earns a check for today.") +
+      "</p>",
+  );
+function layout(title, info, body) {
+  main.innerHTML =
+    "<section class=game><aside><b>DAILY GAMES</b><h1>" +
+    title +
+    "</h1><p>" +
+    info +
+    "</p><div id=status role=status></div><div id=tools></div></aside>" +
+    body +
+    "</section>";
+}
+function match() {
+  let deck = shuffle([...art.keys(), ...art.keys()]),
+    first = null,
+    moves = 0,
+    total = 0,
+    lock = false,
+    time = 0,
+    id = session;
+  layout(
+    "Memory Match",
+    "Flip two cards at a time. Match all eight pairs.",
+    "<div class=memory>" +
+      deck
+        .map((x, i) => '<button aria-label="Card ' + (i + 1) + '">b</button>')
+        .join("") +
+      "</div>",
+  );
+  let cards = [...document.querySelectorAll(".memory button")],
+    stats = () =>
+      status(total + " / 8 pairs · " + moves + " moves · " + time + "s");
+  stats();
+  tick(() => {
+    if (total < 8) {
+      time++;
+      stats();
+    }
+  }, 1000);
+  cards.forEach(
+    (b, i) =>
+      (b.onclick = () => {
+        if (lock || first === i || b.disabled) return;
+        b.innerHTML = fruit(deck[i]);
+        b.className = "open";
+        if (first === null) {
+          first = i;
+          return;
+        }
+        moves++;
+        let a = cards[first];
+        if (deck[first] === deck[i]) {
+          a.disabled = b.disabled = true;
+          total++;
+          first = null;
+          if (total === 8) win("Eight pairs in " + moves + " moves.");
+        } else {
+          lock = true;
+          setTimeout(() => {
+            for (let n of [a, b]) {
+              n.className = "";
+              n.textContent = "b";
+            }
+            first = null;
+            lock = false;
+          }, 780);
+        }
+        stats();
+      }),
+  );
+  $("#tools").innerHTML =
+    '<button onclick="route()">Restart</button><button id=peek>Peek for 2 seconds</button>';
+  $("#peek").onclick = () => {
+    if (lock) return;
+    lock = true;
+    cards.forEach((n, i) => {
+      if (!n.disabled) n.innerHTML = fruit(deck[i]);
+    });
+    setTimeout(() => {
+      cards.forEach((n, i) => {
+        if (!n.disabled && first !== i) n.textContent = "b";
+      });
+      lock = false;
+    }, 2000);
+  };
+}
+
+function sudoku() {
+  let [q, sol] = [
+      "530070000600195000098000060800060003400803001700020006060000280000419005000080079",
+      "534678912672195348198342567859761423426853791713924856961537284287419635345286179",
+    ],
+    digits = shuffle("123456789".split("")),
+    map = (x) => digits[x - 1] || "0";
+  q = [...q].map(map);
+  sol = [...sol].map(map);
+  let vals = q.slice(),
+    idx = q.indexOf("0"),
+    undo = [],
+    notes = false,
+    pencil = q.map(() => ""),
+    mistakes = 0;
+  layout(
+    "Sudoku",
+    "Use 1–9 once in each row, column and box.",
+    "<div class=sudoku></div>",
+  );
+  function render() {
+    status("Easy · " + mistakes + " mistakes");
+    $(".sudoku").innerHTML = vals
+      .map(
+        (v, i) =>
+          '<button class="' +
+          (idx === i
+            ? "selected"
+            : ~~(i / 9) === ~~(idx / 9) || i % 9 === idx % 9
+              ? "lit"
+              : "") +
+          '" style="color:' +
+          (q[i] !== "0" ? I : v === "0" || sol[i] === v ? blue : red) +
+          '">' +
+          (v === "0" ? "<small>" + pencil[i] + "</small>" : v) +
+          "</button>",
+      )
+      .join("");
+    document.querySelectorAll(".sudoku button").forEach(
+      (n, i) =>
+        (n.onclick = () => {
+          idx = i;
+          render();
+        }),
+    );
+    $("#tools").innerHTML =
+      "<div class=pad>" +
+      [...digits]
+        .sort()
+        .map((x) => "<button>" + x + "</button>")
+        .join("") +
+      "</div>" +
+      ["Undo", "Erase", notes ? "Notes ✓" : "Notes", "Hint"]
+        .map((s) => "<button>" + s + "</button>")
+        .join("");
+    document
+      .querySelectorAll("#tools button")
+      .forEach((b) => (b.onclick = () => input(b.textContent)));
+  }
+  function input(k) {
+    if (k === "Undo") {
+      if (undo.length) [idx, vals, pencil] = undo.pop();
+    } else if (k.startsWith("Notes")) notes = !notes;
+    else if (q[idx] === "0") {
+      undo.push([idx, vals.slice(), pencil.slice()]);
+      if (notes && /^[1-9]$/.test(k) && vals[idx] === "0")
+        pencil[idx] = pencil[idx].includes(k)
+          ? pencil[idx].replace(k, "")
+          : pencil[idx] + k;
+      else {
+        let v = k === "Erase" ? "0" : k === "Hint" ? sol[idx] : k;
+        vals[idx] = v;
+        pencil[idx] = "";
+        if (v !== "0" && v !== sol[idx]) mistakes++;
+      }
+    }
+    render();
+    if (vals.join("") === sol.join("")) win("Grid complete!");
+  }
+  document.onkeydown = (e) => {
+    if (paused) return;
+    if (/^[1-9]$/.test(e.key)) input(e.key);
+    if (e.key === "Backspace") input("Erase");
+  };
+  render();
+}
+function spot(s = 0) {
+  let found = new Set(),
+    reveal = false;
+  let pics = [0, 1]
+    .map(
+      (b) =>
+        "<div><h3>" +
+        (b ? "Copy" : "Original") +
+        "</h3><div class=scene>" +
+        svgpic(
+          base[s] +
+            (b ? items[s].map(([x, y, d]) => G(x, y, 1, d)).join("") : ""),
+          "0 0 640 340",
+        ) +
+        (b
+          ? items[s]
+              .map(
+                ([x, y], i) =>
+                  '<button aria-label="Extra object ' +
+                  (i + 1) +
+                  '" style="left:' +
+                  (100 *
+                    (x +
+                      (s === 0 && i === 0
+                        ? 17
+                        : s === 2 && i === 2
+                          ? 14
+                          : 0))) /
+                    640 +
+                  "%;top:" +
+                  (100 * (y - (s === 0 && i === 0 ? 13 : 0))) / 340 +
+                  '%"></button>',
+              )
+              .join("")
+          : "") +
+        "</div></div>",
+    )
+    .join("");
+  main.innerHTML =
+    "<h1>Spot the difference</h1>Tap the five extra items in the copy.<div id=tabs></div><div class=pics>" +
+    pics +
+    "</div><div class=row><strong id=status>0 of 5 found</strong><button id=show>Show answers</button></div>";
+  ["Ocean", "Fruit market", "Campsite"].forEach((n, i) => {
+    let b = document.createElement("button");
+    b.textContent = n;
+    b.className = i === s ? "selected" : "";
+    b.onclick = () => spot(i);
+    $("#tabs").append(b);
+  });
+  let btns = [...document.querySelectorAll(".scene button")];
+  btns.forEach(
+    (b, i) =>
+      (b.onclick = () => {
+        if (reveal) return;
+        found.add(i);
+        b.className = "found";
+        status(found.size + " of 5 found");
+        if (found.size === 5) {
+          done();
+          modal("All five found!", "", [
+            ["Next scene", () => spot((s + 1) % 3)],
+            ["All games", home],
+          ]);
+        }
+      }),
+  );
+  $("#show").onclick = () => {
+    reveal = !reveal;
+    btns.forEach(
+      (b, i) => (b.className = reveal || found.has(i) ? "found" : ""),
+    );
+    $("#show").textContent = reveal ? "Hide answers" : "Show answers";
+  };
+}
+function colour() {
+  shelf();
+  modal(
+    "Who would you like to colour?",
+    "<p>Choose a sketch to start drawing with your magic wand.</p>",
+    [0, 1, 2].map((i) => [
+      "<div class=preview>" +
+        (i === 1 ? artwork(i, 225) : animal(i === 2 ? 1 : 0, 225)) +
+        "</div>" +
+        names[i] +
+        " →",
+      () => paint(i),
+    ]),
+  );
+  $(".close").onclick = home;
+}
+function paint(i) {
+  main.innerHTML =
+    "<div class=row><h2>" +
+    names[i] +
+    '</h2><button onclick="route()">Change character</button><button class=primary id=finish>Done ✓</button></div><div class=paper><canvas width=1000 height=680></canvas></div><div class=palette><button id=wand>✦ Wand</button><button id=fill>Fill</button><button id=erase>Eraser</button><button id=undo>↶ Undo</button><button id=redo>↷ Redo</button><input aria-label="Colour" type=color value="#2675eb"><label>Size <input type=range min=3 max=85 value=24></label></div>';
+  let canvas = $("canvas"),
+    ctx = canvas.getContext("2d", { willReadFrequently: true }),
+    img = new Image(),
+    mode = "wand",
+    down = false,
+    h = [],
+    r = [],
+    back = document.createElement("canvas");
+  back.width = 1000;
+  back.height = 680;
+  let b = back.getContext("2d", { willReadFrequently: true }),
+    lines;
+  function draw() {
+    ctx.clearRect(0, 0, 1000, 680);
+    ctx.drawImage(back, 0, 0);
+    ctx.drawImage(img, 0, 0);
+  }
+  img.onload = () => {
+    ctx.drawImage(img, 0, 0);
+    lines = ctx.getImageData(0, 0, 1000, 680).data;
+    draw();
+  };
+  img.src =
+    "data:image/svg+xml;charset=utf-8," +
+    encodeURIComponent(
+      i === 1 ? artwork(i, 1000) : animal(i === 2 ? 1 : 0, 1000),
+    );
+  for (let c of [
+    red,
+    "#ff8b28",
+    sun,
+    leaf,
+    green,
+    blue,
+    "#8244de",
+    pink,
+    "#975634",
+    I,
+    white,
+  ]) {
+    let n = document.createElement("button");
+    n.className = "swatch";
+    n.style.background = c;
+    n.title = c;
+    n.onclick = () => {
+      $("input").value = c;
+      if (mode === "erase") $("#wand").click();
+    };
+    $(".palette").append(n);
+  }
+  for (let id of ["wand", "fill", "erase"])
+    $("#" + id).onclick = () => {
+      mode = id;
+      for (let z of ["wand", "fill", "erase"])
+        $("#" + z).className = z === id ? "selected" : "";
+    };
+  $("#wand").click();
+  let snap = () => b.getImageData(0, 0, 1000, 680);
+  function history(from, to) {
+    if (from.length) {
+      to.push(snap());
+      b.putImageData(from.pop(), 0, 0);
+      draw();
+    }
+  }
+  $("#undo").onclick = () => history(h, r);
+  $("#redo").onclick = () => history(r, h);
+  function xy(e) {
+    let a = canvas.getBoundingClientRect();
+    return [
+      Math.floor(((e.clientX - a.left) * 1000) / a.width),
+      Math.floor(((e.clientY - a.top) * 680) / a.height),
+    ];
+  }
+  canvas.onpointerdown = (e) => {
+    if (!lines) return;
+    canvas.setPointerCapture(e.pointerId);
+    h.push(snap());
+    if (h.length > 16) h.shift();
+    r = [];
+    let [x, y] = xy(e),
+      c = $("input").value;
+    if (mode === "fill") {
+      let im = snap(),
+        v = new Uint32Array(im.data.buffer),
+        start = y * 1000 + x,
+        old = v[start],
+        to =
+          ((255 << 24) |
+            (parseInt(c.slice(5), 16) << 16) |
+            (parseInt(c.slice(3, 5), 16) << 8) |
+            parseInt(c.slice(1, 3), 16)) >>>
+          0,
+        stack = [start];
+      if (to === old) return;
+      while (stack.length) {
+        let j = stack.pop();
+        if (v[j] !== old || lines[4 * j + 3] > 35) continue;
+        v[j] = to;
+        if (j % 1000) stack.push(j - 1);
+        if (j % 1000 < 999) stack.push(j + 1);
+        stack.push(j - 1000, j + 1000);
+      }
+      b.putImageData(im, 0, 0);
+      draw();
+      return;
+    }
+    down = true;
+    b.globalCompositeOperation =
+      mode === "erase" ? "destination-out" : "source-over";
+    b.strokeStyle = c;
+    b.lineWidth = $("input[type=range]").value;
+    b.lineCap = b.lineJoin = "round";
+    b.beginPath();
+    b.moveTo(x, y);
+    b.lineTo(x + 0.1, y);
+    b.stroke();
+    draw();
+  };
+  canvas.onpointermove = (e) => {
+    if (down) {
+      b.lineTo(...xy(e));
+      b.stroke();
+      draw();
+    }
+  };
+  canvas.onlostpointercapture = () => (down = false);
+  $("#finish").onclick = () => {
+    done();
+    modal("Your sketch is ready", "", [
+      [
+        "Download PNG",
+        () => {
+          let out = document.createElement("canvas");
+          out.width = 1000;
+          out.height = 680;
+          let z = out.getContext("2d");
+          z.fillStyle = "#e3bb88";
+          z.fillRect(0, 0, 1000, 680);
+          z.drawImage(canvas, 0, 0);
+          let a = document.createElement("a");
+          a.href = out.toDataURL();
+          a.download = names[i] + ".png";
+          a.click();
+        },
+      ],
+      ["All games", home],
+    ]);
+  };
+}
+
+function maze() {
+  const k = 1;
+  let seed = new Date().getDate() + 13;
+  function rand() {
+    seed = (seed * 16807) % 2147483647;
+    return seed / 2147483647;
+  }
+  let W = 14,
+    H = 9,
+    S = 58,
+    seen = new Set(),
+    edges = new Set(),
+    path = [];
+  function dfs(v, a) {
+    seen.add(v);
+    if (v === 125) path = a;
+    let opts = [v - 14, v + 14, v % 14 ? v - 1 : -1, v % 14 < 13 ? v + 1 : -1];
+    while (opts.length) {
+      let u = opts.splice(Math.floor(rand() * opts.length), 1)[0];
+      if (u >= 0 && u < 126 && !seen.has(u)) {
+        edges.add(Math.min(v, u) + "-" + Math.max(v, u));
+        dfs(u, [...a, u]);
+      }
+    }
+  }
+  dfs(0, [0]);
+  let wall = "M0 58V522H812M0 0H812V464";
+  for (let v = 0; v < 126; v++) {
+    let x = (v % 14) * S,
+      y = Math.floor(v / 14) * S;
+    if (v % 14 < 13 && !edges.has(v + "-" + (v + 1)))
+      wall += "M" + (x + S) + " " + y + "v58";
+    if (v < 112 && !edges.has(v + "-" + (v + 14)))
+      wall += "M" + x + " " + (y + S) + "h58";
+  }
+  let steps = [0, 0.2, 0.4, 0.6, 0.8, 1].map((r) =>
+      Math.round(r * (path.length - 1)),
+    ),
+    digits = k ? [3, 8, 5, 2] : [7, 2, 4, 9];
+  const xy = (v) => [(v % 14) * S + 29, Math.floor(v / 14) * S + 29];
+
+  let trail = [0],
+    clues = steps.slice(1, -1).map((i) => path[i]),
+    got = [];
+  layout(
+    "Find the island",
+    "Use the arrow keys or tap an open path. Collect four clues and reach X.",
+    '<div class="maze paper"></div>',
+  );
+  $("#tools").innerHTML =
+    "<div class=arrows>" +
+    ["↑", "←", "↓", "→"].map((c) => "<button>" + c + "</button>").join("") +
+    '</div><button onclick="route()">Restart</button>';
+  function render() {
+    let cur = trail.at(-1);
+    $(".maze").innerHTML = svgpic(
+      P(wall) +
+        '<polyline stroke="green" stroke-width="7" stroke-dasharray="5 8" points="' +
+        trail.map(xy).join(" ") +
+        '"/>' +
+        [...clues, 125]
+          .map((n, i) => {
+            let [x, y] = xy(n);
+            return (
+              O(x, y, 22, i === 4 ? red : got.includes(n) ? leaf : sun) +
+              '<text x="' +
+              x +
+              '" y="' +
+              (y + 8) +
+              '" stroke="none" fill="black" text-anchor="middle" font-size="25">' +
+              (digits[i] || "X") +
+              "</text>"
+            );
+          })
+          .join("") +
+        O(...xy(cur), 14, green),
+      "-12 -12 836 546",
+    );
+    status(
+      "Your clues   " +
+        digits.map((n, i) => (got.includes(clues[i]) ? n : "_")).join("  ·  "),
+    );
+  }
+  function move(d) {
+    let v = trail.at(-1),
+      u = v + d;
+    if (!edges.has(Math.min(v, u) + "-" + Math.max(v, u))) return;
+    if (trail.at(-2) === u) trail.pop();
+    else trail.push(u);
+    if (clues.includes(u) && !got.includes(u)) got.push(u);
+    render();
+    if (u === 125) {
+      document.onkeydown = null;
+      lockGame(digits);
+    }
+  }
+  let keys = ["ArrowUp", "ArrowLeft", "ArrowDown", "ArrowRight"],
+    d = [-14, -1, 14, 1];
+  document.onkeydown = (e) => {
+    if (paused) return;
+    let z = keys.indexOf(e.key);
+    if (z < 0) z = ["w", "a", "s", "d"].indexOf(e.key);
+    if (z >= 0) {
+      e.preventDefault();
+      move(d[z]);
+    }
+  };
+  document
+    .querySelectorAll(".arrows button")
+    .forEach((b, i) => (b.onclick = () => move(d[i])));
+  $(".maze").onclick = (e) => {
+    let a = $(".maze svg").getBoundingClientRect(),
+      [x, y] = xy(trail.at(-1)),
+      dx = ((e.clientX - a.left) * 836) / a.width - 12 - x,
+      dy = ((e.clientY - a.top) * 546) / a.height - 12 - y;
+    move(Math.abs(dx) > Math.abs(dy) ? Math.sign(dx) : 14 * Math.sign(dy));
+  };
+  render();
+}
+function lockGame(digits) {
+  let i = 0,
+    pos = [0, 0, 0],
+    word = "SHIP";
+  layout(
+    "Crack the code",
+    "Align the letter, its alphabet position and your maze digit under the arrow. Tap a ring or use the controls.",
+    "<div class=dial></div>",
+  );
+  function render() {
+    let letter = word[i],
+      target = letter.charCodeAt(0) - 64;
+    status("Clues   " + digits.join(" · ") + "   /   " + i + " locked");
+    let labels = [
+      "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split(""),
+      Array.from({ length: 26 }, (_, n) => String(n + 1).padStart(2, "0")),
+      [..."0123456789"],
+    ];
+    let circle = [0, 1, 2]
+      .map(
+        (r) =>
+          O(
+            300,
+            300,
+            [296, 230, 169][r],
+            ["#efc27e", "#dfa462", "#ffe1a8"][r],
+          ) +
+          labels[r]
+            .map((s, n) => {
+              let a = ((n - pos[r]) * Math.PI * 2) / labels[r].length,
+                x = 300 + Math.sin(a) * [263, 200, 136][r],
+                y = 300 - Math.cos(a) * [263, 200, 136][r];
+              return (
+                (n === pos[r] ? O(x, y, 22, sun) : "") +
+                '<text x="' +
+                x +
+                '" y="' +
+                (y + 8) +
+                '" stroke="none" fill="#332316" text-anchor="middle" font-size="22">' +
+                s +
+                "</text>"
+              );
+            })
+            .join(""),
+      )
+      .join("");
+    $(".dial").innerHTML = svgpic(
+      circle +
+        O(300, 300, 100, green) +
+        P("M300 204L269 252H290V321H310V252H331Z", sun),
+      "0 0 600 600",
+    );
+    $("#tools").innerHTML =
+      "<h2>Target   " +
+      letter +
+      " · " +
+      target +
+      " · " +
+      digits[i] +
+      "</h2>" +
+      labels
+        .map(
+          (g, r) =>
+            "<div class=row><button>−</button><strong>" +
+            g[pos[r]] +
+            "</strong><button>+</button></div>",
+        )
+        .join("") +
+      "<button class=primary>Lock digit →</button><p id=msg></p>";
+    document.querySelectorAll("#tools button").forEach(
+      (b, n) =>
+        (b.onclick = () => {
+          if (n < 6) {
+            turn(~~(n / 2), n % 2 ? 1 : -1);
+            return;
+          }
+          if (pos.join() != [target - 1, target - 1, digits[i]].join()) {
+            $("#msg").textContent = "Check the three highlighted values.";
+            return;
+          }
+          if (++i === 4) {
+            i = 3;
+            done();
+            modal(
+              "Treasure found!",
+              svgpic(chest, "0 0 400 280") + "<h3>100 gold coins!</h3>",
+              [
+                ["All games", home],
+                ["Replay", route],
+              ],
+            );
+          } else render();
+        }),
+    );
+  }
+  function turn(r, v) {
+    let n = r === 2 ? 10 : 26;
+    pos[r] = (pos[r] + n + v) % n;
+    render();
+  }
+  $(".dial").onclick = (e) => {
+    let a = $(".dial svg").getBoundingClientRect(),
+      x = e.clientX - a.left - a.width / 2,
+      y = e.clientY - a.top - a.height / 2,
+      r = (Math.hypot(x, y) * 600) / a.width,
+      z = r > 230 ? 0 : r > 169 ? 1 : 2;
+    turn(
+      z,
+      Math.round((Math.atan2(x, -y) * (z === 2 ? 10 : 26)) / (2 * Math.PI)),
+    );
+  };
+  render();
+}

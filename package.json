@@ -1,0 +1,10 @@
+{
+  "private": true,
+  "name": "blinkit-daily-games",
+  "scripts": {
+    "build": "node build.cjs"
+  },
+  "dependencies": {
+    "@mediapipe/tasks-vision": "1.5.0"
+  }
+}
