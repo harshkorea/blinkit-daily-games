@@ -794,7 +794,7 @@ function maze() {
     let v = trail.at(-1),
       u = v + d;
     if (!edges.has(Math.min(v, u) + "-" + Math.max(v, u))) return;
-    fx.play("ting");
+    fx.play(clues.includes(u)&&!got.includes(u)?"pickup":"ting");
     if (trail.at(-2) === u) trail.pop();
     else trail.push(u);
     if (clues.includes(u) && !got.includes(u)) got.push(u);
@@ -833,7 +833,7 @@ function lockGame(digits) {
     word = "SHIP";
   layout(
     "Crack the code",
-    "Align the letter, its alphabet position and your maze digit under the arrow. Tap a ring or use the controls.",
+    "Align the letter, its alphabet position and your maze digit under the arrow. Drag a ring, tap a value or use + and −.",
     "<div class=dial></div>",
   );
   function render() {
@@ -848,7 +848,7 @@ function lockGame(digits) {
     let circle = [0, 1, 2]
       .map(
         (r) =>
-          O(
+          "<g>" + O(
             300,
             300,
             [296, 230, 169][r],
@@ -870,7 +870,7 @@ function lockGame(digits) {
                 "</text>"
               );
             })
-            .join(""),
+            .join("") + "</g>",
       )
       .join("");
     $(".dial").innerHTML = svgpic(
@@ -923,22 +923,67 @@ function lockGame(digits) {
         }),
     );
   }
-  function turn(r, v) {
-    let n = r === 2 ? 10 : 26;
-    if (v) fx.play("ting");
-    pos[r] = (pos[r] + n + v) % n;
-    render();
+
+  const dial=$(".dial"), size=r=>r===2?10:26, wrap=(x,n)=>((x%n)+n)%n;
+  Object.assign(dial.style,{touchAction:"none",userSelect:"none",cursor:"grab"});
+  let drag;
+  function rotate(g,a){
+    g.setAttribute("transform","rotate("+a+" 300 300)");
+    for(const t of g.querySelectorAll("text"))
+      t.setAttribute("transform","rotate("+(-a)+" "+t.getAttribute("x")+" "+(t.getAttribute("y")-8)+")");
   }
-  $(".dial").onclick = (e) => {
-    let a = $(".dial svg").getBoundingClientRect(),
-      x = e.clientX - a.left - a.width / 2,
-      y = e.clientY - a.top - a.height / 2,
-      r = (Math.hypot(x, y) * 600) / a.width,
-      z = r > 230 ? 0 : r > 169 ? 1 : 2;
-    turn(
-      z,
-      Math.round((Math.atan2(x, -y) * (z === 2 ? 10 : 26)) / (2 * Math.PI)),
-    );
+  function turn(r,v,offset=0){
+    if(v&&!offset)fx.play("ratchet");
+    pos[r]=wrap(pos[r]+v,size(r));
+    render();
+    const g=dial.querySelectorAll("svg > g")[r], start=offset+360*v/size(r), time=performance.now();
+    if(!start||matchMedia("(prefers-reduced-motion: reduce)").matches)return;
+    function frame(now){
+      if(!g.isConnected||drag)return;
+      const k=Math.max(0,1-(now-time)/190);
+      rotate(g,start*k**3);
+      if(k)requestAnimationFrame(frame);
+    }
+    frame(time);
+  }
+  function point(e){
+    const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(dial.querySelector("svg").getScreenCTM().inverse());
+    return [Math.atan2(p.x-300,300-p.y)*180/Math.PI,Math.hypot(p.x-300,p.y-300)];
+  }
+  dial.onpointerdown=e=>{
+    if(drag||paused||e.button!==0)return;
+    const [a,d]=point(e);
+    if(d<100||d>300)return;
+    render();
+    drag={id:e.pointerId,r:d>230?0:d>169?1:2,a,total:0,step:0};
+    dial.setPointerCapture(e.pointerId);
+    dial.style.cursor="grabbing";
+  };
+  dial.onpointermove=e=>{
+    if(!drag||drag.id!==e.pointerId)return;
+    const [a,d]=point(e),{r}=drag;
+    if(d<40)return;
+    drag.total+=wrap(a-drag.a+180,360)-180;
+    drag.a=a;
+    if(Math.abs(drag.total)>2)drag.moved=true;
+    if(!drag.moved)return;
+    const n=size(r),step=Math.round(-drag.total*n/360);
+    if(step!==drag.step)fx.play("ratchet");
+    drag.step=step;
+    const g=dial.querySelectorAll("svg > g")[r];
+    rotate(g,drag.total);
+    const t=g.querySelectorAll("text")[wrap(pos[r]+step,n)],mark=g.querySelectorAll("ellipse")[1];
+    mark.setAttribute("cx",t.getAttribute("x"));
+    mark.setAttribute("cy",t.getAttribute("y")-8);
+    document.querySelectorAll("#tools strong")[r].textContent=t.textContent;
+  };
+  dial.onlostpointercapture=dial.onpointercancel=dial.onpointerup=e=>{
+    if(!drag||drag.id!==e.pointerId)return;
+    const {r,step,moved,a,total}=drag;
+    drag=null;
+    dial.style.cursor="grab";
+    if(e.type!=="pointerup")return render();
+    turn(r,moved?step:Math.round(a*size(r)/360),moved?total:0);
   };
   render();
 }
@@ -1045,12 +1090,27 @@ const fx = (() => {
         hiss(4400, 1900, 0.23, 0.15, 0.05, 0.03);
         break;
       case "flip":
-        hiss(950, 6200, 0.148, 0.41, 0, 0.036);
-        hiss(1200, 560, 0.077, 0.38, 0.078);
-        tone(218, 100, 0.065, 0.125, 0.078);
+        hiss(730,2450,.19,.21,0,.048);
+        hiss(2350,520,.16,.16,.064,.027);
+        hiss(480,260,.095,.23,.129,.008);
         break;
       case "scrub":
-        hiss(2150 + Math.random() * 1100, 980, 0.119, 0.23, 0, 0.018);
+        hiss(1650,2600,.102,.19,0,.013);
+        for(let j=0;j<7;j++){
+          const f=2250+Math.random()*3000;
+          hiss(f,f*.68,.018+Math.random()*.02,.13+Math.random()*.16,j*.009,.002);
+        }
+        break;
+      case "pickup":
+        tone(660,675,.21,.19);
+        tone(880,895,.24,.19,.065);
+        tone(1320,1330,.44,.20,.135);
+        break;
+      case "ratchet":
+        hiss(3500,900,.048,.31,0,.001);
+        tone(1420,620,.043,.09,0,.001);
+        hiss(1350,440,.056,.24,.017,.002);
+        tone(410,270,.062,.12,.016,.002);
         break;
       case "spot":
       case "pencil":
