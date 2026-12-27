@@ -49,10 +49,7 @@ async function blast(mode, live) {
     started = false,
     activeFrame = true,
     clapped = -1e4,
-    spread = 0,
-    handTime = 0,
-    prevWide = 0,
-    clapPos,
+    aim, wide, closing = -Infinity, lastSound = -Infinity,
     lastPop = -1000,
     lastDetect = 0,
     level = 0.02,
@@ -235,6 +232,9 @@ async function blast(mode, live) {
         "Resume",
         () => {
           last = performance.now();
+          ac?.resume();
+          aim = wide = null;
+          closing = clapped = -Infinity;
         },
       ],
       ["Exit", home],
@@ -277,7 +277,7 @@ async function blast(mode, live) {
       v.srcObject = media;
       await v.play();
       an = ac.createAnalyser();
-      an.fftSize = 2048;
+      an.fftSize = 8192;
       audio = new Float32Array(an.fftSize);
       ac.createMediaStreamSource(media).connect(an);
       let { HandLandmarker, FilesetResolver } =
@@ -288,6 +288,9 @@ async function blast(mode, live) {
           baseOptions: { modelAssetPath: "./vision/hand.task" },
           runningMode: "VIDEO",
           numHands: 2,
+          minHandDetectionConfidence: 0.4,
+          minHandPresenceConfidence: 0.4,
+          minTrackingConfidence: 0.4,
         },
       );
       if (!activeFrame) return;
@@ -302,12 +305,28 @@ async function blast(mode, live) {
       : "Practice • Tap the balloon to start",
   );
   add(width / 2, height * 0.43, true);
+  // Keep a short audio history so a slow video frame cannot hide a clap.
+  const indicator = document.createElement("span");
+  if (live) {
+    indicator.style.cssText="position:absolute;pointer-events:none;transform:translate(-50%,-50%);border:3px solid white;border-radius:50%;width:28px;height:28px;box-shadow:0 0 0 2px #08773c;display:none";
+    stage.append(indicator);
+    stage.addEventListener("pointerdown",()=>{ if(ac.state==="suspended") ac.resume(); });
+  }
+  let sampleTime = -Infinity, hintTime = 0;
   function detect(now) {
     an.getFloatTimeDomainData(audio);
-    let peak = 0;
-    for (let x of audio) peak = Math.max(peak, Math.abs(x));
-    if (peak > Math.max(0.073, level * 2.3)) clapped = now;
-    level = 0.95 * level + 0.05 * peak;
+    const count = Math.min(audio.length,Math.max(1,Math.ceil((now-sampleTime)*ac.sampleRate/1000)));
+    sampleTime=now;
+    let peak=0,energy=0;
+    for(let j=audio.length-count;j<audio.length;j++){
+      peak=Math.max(peak,Math.abs(audio[j]));
+      energy+=audio[j]*audio[j];
+    }
+    const rms=Math.sqrt(energy/count);
+    if(peak>Math.max(.016,level*4.5) && now-lastSound>260 && now-lastPop>350){
+      lastSound=clapped=now;
+    }
+    level+=.08*(Math.min(.06,rms)-level);
     if (now - lastDetect > 50) {
       lastDetect = now;
       let hands = tracker.detectForVideo(v, now).landmarks;
@@ -326,35 +345,47 @@ async function blast(mode, live) {
         Math.abs(hands[0][5].x - hands[0][17].x) > 0.035
       )
         wipe(...palms[0]);
+      // Palms often overlap and disappear from tracking just before contact.
       if (hands.length === 2) {
-        let [[x, y], [u, z]] = palms,
-          dist = Math.hypot(x - u, y - z),
-          limit = Math.max(85, Math.min(165, width * 0.16));
-        if (dist > limit * 1.3) {
-          prevWide = now;
-          spread = dist;
+        const [[x,y],[u,z]]=palms, gap=Math.hypot(x-u,y-z);
+        const span=Math.min(width,height);
+        aim={x:(x+u)/2,y:(y+z)/2,time:now,gap};
+        if(!wide || now-wide.time>800 || gap>=wide.gap) wide=aim;
+        if(gap<wide.gap*.64 && wide.gap-gap>span*.09 && gap<span*.26){
+          closing=now;
+          wide=null;
         }
-        if (dist < limit && spread > dist * 1.5 && now - prevWide < 1100) {
-          handTime = now;
-          clapPos = [(x + u) / 2, (y + z) / 2];
-          spread = 0;
-        }
+      }
+      const visible=aim && now-aim.time<460;
+      indicator.style.display=visible?"block":"none";
+      if(visible){
+        indicator.style.left=aim.x+"px";
+        indicator.style.top=aim.y+"px";
+        indicator.style.background=now-clapped<220?"#ffcf40":"transparent";
       }
     }
-    if (
-      clapPos &&
-      now - handTime < 300 &&
-      now - clapped < 300 &&
-      now - lastPop > 420
-    ) {
-      let [x, y] = clapPos,
-        dist = (o) => Math.hypot(o.x - x, o.y - y),
-        o = objects.slice().sort((a, b) => dist(a) - dist(b))[0];
-      if (o && dist(o) < Math.max(o.d * 1.12, 80)) {
-        pop(o);
-        lastPop = now;
-      }
-      clapPos = null;
+    if(now-lastPop<420 || !objects.length)return;
+    const heard=now-clapped<320, tracked=aim && now-aim.time<460;
+    const gesture=now-closing<220 && tracked;
+    // Practice allows a sound check even when tracking has not locked on.
+    if(!gesture && !heard)return;
+    if(!tracked && started){
+      if(now>hintTime){status("Clap heard • Show both hands first");hintTime=now+1000;}
+      return;
+    }
+    const x=tracked?aim.x:width/2,y=tracked?aim.y:height*.43;
+    const distance=o=>Math.hypot(o.x-x,o.y-y);
+    const target=objects.reduce((a,b)=>distance(a)<distance(b)?a:b);
+    if(!started || distance(target)<Math.max(94,target.d*1.35)){
+      pop(target);
+      lastPop=now;
+      clapped=closing=-Infinity;
+      wide=aim=null;
+      indicator.style.display="none";
+      if(started && !dirty)status("Clap over a balloon");
+    }else if(now>hintTime){
+      status("Aim the white circle at a balloon");
+      hintTime=now+1000;
     }
   }
   function frame(now) {
