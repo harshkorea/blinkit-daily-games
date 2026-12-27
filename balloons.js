@@ -2,13 +2,13 @@ function season() {
   shelf();
   modal(
     "Choose your weather",
-    "<p>Clap with both hands to pop balloons. Sweep with one open palm to clear the view.</p>",
+    "<p>Point with your index finger to pop balloons. Sweep with one open palm to clear the view.</p>",
     ["☀ Clear sky", "☂ Rainy", "❄ Winter"].map((s, i) => [
       "<div class=season>" +
         s +
         "<small>" +
         [
-          "No obstacles. Just clap.",
+          "Point to pop balloons.",
           "Wipe away mist and drops.",
           "Sweep away frost and snow.",
         ][i] +
@@ -22,9 +22,9 @@ let tracker;
 function setup(mode) {
   modal(
     "Balloon Blast",
-    "<p>Camera tracks your hands. Microphone detects claps. Video and audio stay on this device.</p><p>Gold +30 · Black −10 · Other colours +10</p>",
+    "<p>Move your index fingertip onto a balloon. Fold the other fingers. Camera video stays on your device.</p><p>Gold +30 · Black −10 · Other colours +10</p>",
     [
-      ["Allow camera & microphone", () => blast(mode, true)],
+      ["Allow camera", () => blast(mode, true)],
       ["Play by touch or mouse", () => blast(mode, false)],
       ["Back", route],
     ],
@@ -34,9 +34,6 @@ function setup(mode) {
 async function blast(mode, live) {
   let id = session,
     media,
-    ac,
-    an,
-    audio,
     raf,
     score = 0,
     popped = 0,
@@ -48,16 +45,12 @@ async function blast(mode, live) {
     wiped = 0,
     started = false,
     activeFrame = true,
-    clapped = -1e4,
-    aim, wide, closing = -Infinity, lastSound = -Infinity,
     lastPop = -1000,
     lastDetect = 0,
-    level = 0.02,
     practice = false;
   function stop() {
     activeFrame = false;
     media?.getTracks().forEach((t) => t.stop());
-    if (ac && ac.state !== "closed") ac.close();
     cancelAnimationFrame(raf);
     document.onvisibilitychange = null;
   }
@@ -193,7 +186,7 @@ async function blast(mode, live) {
       setTimeout(() => {
         if (activeFrame) {
           started = true;
-          status(live ? "Clap over a balloon" : "Tap a balloon");
+          status(live ? "Point to pop" : "Tap a balloon");
         }
       }, 950);
       return;
@@ -232,9 +225,7 @@ async function blast(mode, live) {
         "Resume",
         () => {
           last = performance.now();
-          ac?.resume();
-          resetGesture(); readyAt=last+500;
-          closing = clapped = -Infinity;
+          resetGesture();
         },
       ],
       ["Exit", home],
@@ -249,7 +240,7 @@ async function blast(mode, live) {
     stop();
     modal(
       "Camera mode unavailable",
-      "<p>Check camera and microphone permissions, lighting and browser support, or play without them.</p>",
+      "<p>Check camera permission and lighting, or use touch mode.</p>",
       [
         ["Touch mode", () => blast(mode, false)],
         ["Back", route],
@@ -260,15 +251,9 @@ async function blast(mode, live) {
   if (live)
     try {
       status("Preparing camera and hand tracking…");
-      ac = new AudioContext();
-      await ac.resume();
       media = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: "user", width: { ideal: 960 } },
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: false,
-          autoGainControl: false,
-        },
+        audio: false,
       });
       if (!activeFrame) {
         media.getTracks().forEach((t) => t.stop());
@@ -276,10 +261,6 @@ async function blast(mode, live) {
       }
       v.srcObject = media;
       await v.play();
-      an = ac.createAnalyser();
-      an.fftSize = 8192;
-      audio = new Float32Array(an.fftSize);
-      ac.createMediaStreamSource(media).connect(an);
       let { HandLandmarker, FilesetResolver } =
         await import("./vision/vision_bundle.mjs");
       tracker ??= await HandLandmarker.createFromOptions(
@@ -287,7 +268,7 @@ async function blast(mode, live) {
         {
           baseOptions: { modelAssetPath: "./vision/hand.task" },
           runningMode: "VIDEO",
-          numHands: 2,
+          numHands: 1,
           minHandDetectionConfidence: 0.32,
           minHandPresenceConfidence: 0.32,
           minTrackingConfidence: 0.4,
@@ -301,151 +282,100 @@ async function blast(mode, live) {
     }
   status(
     live
-      ? "Practice • Clap with the balloon between your hands"
+      ? "Practice • Point at the balloon"
       : "Practice • Tap the balloon to start",
   );
   add(width / 2, height * 0.43, true);
-  const ring = document.createElement("span");
-  const badge = document.createElement("span");
-  let focus, auto=false, pairSince, lastPair=-Infinity, solo, armed=false;
-  let sampleTime=-Infinity, readyAt=performance.now()+850, previousPeak=0, lastVideo=-1;
-  let pairs=0, hintUntil=0, hint="", lastText="";
-  function resetGesture(){
-    wide=aim=solo=null;
-    pairSince=undefined;
-    pairs=0;
-    armed=false;
-    lastPair=closing=clapped=-Infinity;
-    ring.style.display="none";
+  const cursor = document.createElement("span");
+  if (live) {
+    cursor.style.cssText = "position:absolute;pointer-events:none;transform:translate(-50%,-50%);border:3px solid white;border-radius:50%;width:23px;height:23px;box-shadow:0 0 0 2px #075d39,0 0 16px #00ff95;display:none;background:#18d879";
+    stage.append(cursor);
   }
-  function highlight(o){
-    if(focus===o)return;
-    if(focus)focus.b.style.outline="";
-    focus=o;
-    if(o)o.b.style.outline="5px solid white";
+  let lastVideo = -1, gesture = "", since = 0, pointer, previousTip;
+  function resetGesture() {
+    gesture = "";
+    pointer = previousTip = previousWipe = null;
+    cursor.style.display = "none";
   }
-  if(live){
-    ring.style.cssText="position:absolute;pointer-events:none;transform:translate(-50%,-50%);border:3px solid white;border-radius:50%;width:28px;height:28px;box-shadow:0 0 0 2px #08773c;display:none";
-    badge.style.cssText="position:absolute;left:3%;top:19%;background:#092d32;color:white;border-radius:14px;padding:6px 12px;font-size:13px;pointer-events:none";
-    const assist=document.createElement("button");
-    assist.style.cssText="position:absolute;right:3%;top:19%;background:white;color:#093;padding:9px 14px;border-radius:18px;font-size:14px";
-    assist.textContent="Auto aim: off";
-    assist.setAttribute("aria-pressed","false");
-    assist.onclick=()=>{
-      auto=!auto;
-      assist.textContent="Auto aim: "+(auto?"on":"off");
-      assist.setAttribute("aria-pressed",String(auto));
-      resetGesture();highlight(null);
-      readyAt=performance.now()+600;
+  function detect(now) {
+    if (now-lastDetect < 30 || v.readyState < 2 || lastVideo === v.currentTime) return;
+    if (now-lastDetect > 350) resetGesture();
+    lastVideo = v.currentTime;
+    lastDetect = now;
+    const h = tracker.detectForVideo(v,now).landmarks[0];
+    const scale = Math.max(width/v.videoWidth,height/v.videoHeight);
+    const point = p => ({
+      x: width/2 + (.5-p.x)*v.videoWidth*scale,
+      y: height/2 + (p.y-.5)*v.videoHeight*scale
+    });
+    const say = text => {
+      if (!(practice && !started) && $("#status").textContent !== text) status(text);
     };
-    stage.append(ring,badge,assist);
-    stage.addEventListener("pointerdown",()=>{if(ac.state==="suspended")ac.resume()});
-  }
-  function detect(now){
-    // Scan each new audio block once. Reject steady noise and startup transients.
-    an.getFloatTimeDomainData(audio);
-    const count=Math.min(audio.length,Math.max(1,Math.ceil((now-sampleTime)*ac.sampleRate/1000)));
-    sampleTime=now;
-    let peak=0,energy=0;
-    for(let j=audio.length-count;j<audio.length;j++){
-      peak=Math.max(peak,Math.abs(audio[j]));
-      energy+=audio[j]*audio[j];
+    if (!h) {
+      resetGesture();
+      say("Point your index finger at a balloon");
+      return;
     }
-    const rms=Math.sqrt(energy/count);
-    const onset=peak>Math.max(.012,level*4,previousPeak*1.65);
-    previousPeak=peak;
-    level+=.11*(Math.min(.09,rms)-level);
-    if(now>=readyAt && onset && now-lastSound>260 && now-lastPop>420){
-      lastSound=now;
-      if(auto||armed)clapped=now;
+    // Joint straightness and distance from the wrist work for either hand at any angle.
+    const p = h.map(point);
+    const d = (a,b) => Math.hypot(p[a].x-p[b].x,p[a].y-p[b].y);
+    const extended = t => d(t,0)>d(t-2,0)*1.12 &&
+      d(t,t-3)>.84*(d(t,t-1)+d(t-1,t-2)+d(t-2,t-3));
+    const others = [12,16,20].filter(extended).length;
+    const next = extended(8) && others===0 ? "point" :
+      extended(8) && others>=2 ? "palm" : "rest";
+    if (next!==gesture) {
+      resetGesture();
+      gesture=next;
+      since=now;
     }
-    if(now-lastDetect>=32 && v.readyState>=2 && v.currentTime!==lastVideo){
-      lastDetect=now;
-      lastVideo=v.currentTime;
-      const hands=tracker.detectForVideo(v,now).landmarks;
-      const scale=Math.max(width/v.videoWidth,height/v.videoHeight);
-      const pt=l=>[width/2+(.5-l.x)*v.videoWidth*scale,height/2+(l.y-.5)*v.videoHeight*scale];
-      const palms=hands.map(h=>{
-        const points=[0,5,9,13,17].map(j=>pt(h[j]));
-        return [0,1].map(k=>points.reduce((n,p)=>n+p[k],0)/points.length);
-      });
-      const span=Math.min(width,height);
-      if(hands.length===2){
-        solo=null;
-        previousWipe=null;
-        const [[x,y],[u,z]]=palms, gap=Math.hypot(x-u,y-z);
-        if(now-lastPair>620)resetGesture();
-        if(now-lastPair>240){pairSince=now;pairs=0}
-        lastPair=now;
-        pairs++;
-        const mid={x:(x+u)/2,y:(y+z)/2,gap,time:now};
-        aim=mid;
-        // Require an open pair before every hit, including the trial.
-        if(now>=readyAt && now-lastPop>360 && pairs>=2 && now-pairSince>=55 && gap>span*.15){
-          if(!armed)clapped=-Infinity;
-          armed=true;
+    if (gesture==="rest") {
+      say("Point with just your index finger");
+      return;
+    }
+    const palm = gesture==="palm";
+    const raw = palm ? {x:(p[0].x+p[9].x)/2,y:(p[0].y+p[9].y)/2} : p[8];
+    if (!pointer || Math.hypot(raw.x-pointer.x,raw.y-pointer.y)>width*.26) {
+      pointer=raw;
+      previousTip=null;
+    } else {
+      pointer={x:pointer.x*.26+raw.x*.74,y:pointer.y*.26+raw.y*.74};
+    }
+    const {x,y}=pointer;
+    cursor.style.display="block";
+    cursor.style.left=x+"px";
+    cursor.style.top=y+"px";
+    cursor.style.background=palm?"#ffcf40":"#18d879";
+    if (palm) {
+      if (mode && dirty && now-since>=140) {
+        if (!previousTip) previousTip=pointer;
+        if (Math.hypot(x-previousTip.x,y-previousTip.y)>12) {
+          wipe(x,y);
+          previousTip=pointer;
         }
-        if(armed){
-          if(!wide || now-wide.time>680 || gap>=wide.gap)wide=mid;
-          if(gap<wide.gap*.65 && wide.gap-gap>span*.085 && gap<span*.32 &&
-             now-wide.time<560 && Math.abs(x-u)<span*.31)closing=now;
-        }
-      }else{
-        if(now-lastPair>620 && aim)resetGesture();
-        // A hand vanishing during contact is never a wipe.
-        const h=hands[0];
-        if(mode && dirty && hands.length===1 && now-lastPair>700 && now-lastSound>380 &&
-          [8,12,16,20].every(j=>h[j].y<h[j-2].y) && Math.abs(h[5].x-h[17].x)>.035){
-          const [x,y]=palms[0];
-          if(!solo)solo={x,y,time:now};
-          if(now-solo.time>200 && Math.hypot(x-solo.x,y-solo.y)>22){
-            wipe(x,y);
-            solo.x=x;solo.y=y;
-          }
-        }else{solo=null;previousWipe=null}
       }
-      badge.textContent=hands.length+" / 2 hands · "+(ac.state!=="running"?"Tap to enable mic":now-lastSound<360?"Sound heard":"Mic on");
+      say(mode && dirty ? "Sweep to wipe • Point to pop" : "Fold your other fingers to pop");
+      return;
     }
-    const tracked=aim && now-lastPair<620;
-    ring.style.display=tracked&&!auto?"block":"none";
-    if(tracked){
-      ring.style.left=aim.x+"px";ring.style.top=aim.y+"px";
-      ring.style.background=armed?"#39ba56":"#ffcf40";
+    say(started?"Touch a balloon with the green dot":"Move the green dot onto the balloon");
+    if (now-since<65 || now-lastPop<140 || (practice&&!started)) return;
+    // Check the short path between samples so a fast swipe cannot skip a balloon.
+    const from=previousTip||pointer;
+    previousTip=pointer;
+    const dx=x-from.x, dy=y-from.y;
+    let hit, best=Infinity;
+    for (const o of objects) {
+      if (o.y<0 || o.y>height) continue;
+      const t=Math.max(0,Math.min(1,((o.x-from.x)*dx+(o.y-from.y)*dy)/(dx*dx+dy*dy||1)));
+      const dist=Math.hypot(o.x-from.x-t*dx,(o.y-from.y-t*dy)*.86);
+      if (dist<o.d/2+11 && dist<best) {hit=o;best=dist;}
     }
-    if(practice&&!started)return;
-    const visible=objects.filter(o=>o.y>0 && o.y<height);
-    const x=auto?width/2:aim?.x,y=auto?height/2:aim?.y;
-    const dist=o=>Math.hypot(o.x-x,o.y-y);
-    let target;
-    if((auto||tracked)&&visible.length){
-      target=visible.reduce((a,b)=>dist(a)<dist(b)?a:b);
-      if(!auto && started && dist(target)>Math.max(target.d*1.65,Math.min(width,height)*.29))target=null;
-      if(focus && visible.includes(focus) && target && dist(focus)<dist(target)+30)target=focus;
+    if (hit) {
+      pop(hit);
+      lastPop=now;
+      previousTip=null;
     }
-    highlight(target);
-    const heard=now-clapped<300;
-    const closingNow=now-closing<240;
-    const contact=tracked && (lastDetect>lastPair || (wide && aim.gap<wide.gap*.90) || aim.gap<Math.min(width,height)*.22);
-    if(now>=readyAt && now-lastPop>420 && (auto?heard:armed&&tracked&&((heard&&contact)||closingNow))){
-      clapped=closing=-Infinity;
-      if(target){
-        highlight(null);
-        pop(target);
-        lastPop=now;
-        resetGesture();
-        return;
-      }
-      hint="Move closer to a balloon";hintUntil=now+650;
-    }
-    const msg=now<readyAt?"Get ready…":now<hintUntil?hint:
-      now-wiped<380 && wiped?"Wiping • Show both hands to clap":
-      auto?"Clap to pop the outlined balloon":
-      !tracked?"Show both hands apart • Or try Auto aim":
-      !armed?"Spread your hands apart":
-      !target?"Move the green dot over a balloon":"Clap now!";
-    if(msg!==lastText || $("#status").textContent!==msg){status(msg);lastText=msg}
   }
-
   function frame(now) {
     if (!activeFrame) return;
     if (stage.clientWidth !== width || stage.clientHeight !== height) {

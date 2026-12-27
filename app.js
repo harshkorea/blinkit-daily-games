@@ -11,7 +11,7 @@ const $ = (s) => document.querySelector(s),
     "Hydration",
   ],
   tips = [
-    "Clap to pop",
+    "Point to pop",
     "Maze & code wheel",
     "Colour a sketch",
     "Find every pair",
@@ -268,7 +268,7 @@ $("#help").onclick = () =>
     "How to play",
     "<p>" +
       ([
-        "Select a season. Bring both hands together over a balloon and clap, or use touch mode. One open palm wipes away weather. Gold +30, regular +10, black −10.",
+        "Select a season. Touch balloons with your index fingertip on camera, or use touch mode. One open palm wipes away weather. Gold +30, regular +10, black −10.",
         "Use arrows, WASD or tap the path. Collect the four clues and align the rings.",
         "Select a sketch, pick a colour and drag the wand. Use Fill to colour an enclosed area.",
         "Reveal two cards at a time and match all eight pairs.",
