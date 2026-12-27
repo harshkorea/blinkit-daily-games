@@ -76,7 +76,31 @@ async function blast(mode, live) {
     height = stage.clientHeight;
   fog.width = width;
   fog.height = height;
+  let previousWipe,
+    dirty = false;
   function wipe(x, y) {
+    if (!dirty || paused) return;
+    const changed =
+      !previousWipe || Math.hypot(previousWipe.x - x, previousWipe.y - y) > 13;
+    if (changed) {
+      const R = Math.max(76, width * 0.105);
+      const covered = [
+        [0, 0],
+        [0.85, 0],
+        [-0.85, 0],
+        [0, 0.85],
+        [0, -0.85],
+        [0.6, 0.6],
+        [-0.6, -0.6],
+        [0.6, -0.6],
+        [-0.6, 0.6],
+      ].some(
+        ([dx, dy]) =>
+          ctx.getImageData(x + dx * R, y + dy * R, 1, 1).data[3] > 8,
+      );
+      if (covered && previousWipe) fx.play(mode === 2 ? "snow" : "rain");
+      previousWipe = { x, y };
+    }
     ctx.globalCompositeOperation = "destination-out";
     ctx.beginPath();
     ctx.arc(x, y, Math.max(76, width * 0.105), 0, Math.PI * 2);
@@ -91,6 +115,8 @@ async function blast(mode, live) {
     }
   };
   function mist() {
+    dirty = true;
+    previousWipe = null;
     ctx.fillStyle = mode === 2 ? "#e9f5ff35" : "#c2d7ed32";
     ctx.fillRect(0, 0, width, height);
     ctx.globalCompositeOperation = "destination-in";
@@ -155,14 +181,15 @@ async function blast(mode, live) {
   }
   function pop(o) {
     if (paused || !objects.includes(o)) return;
+    fx.play("pop");
     remove(o);
-    let fx = document.createElement("strong");
-    fx.className = "burst";
-    fx.textContent = "✦ " + o.b.textContent;
-    fx.style.left = o.x + "px";
-    fx.style.top = o.y + "px";
-    stage.append(fx);
-    setTimeout(() => fx.remove(), 680);
+    let burst = document.createElement("strong");
+    burst.className = "burst";
+    burst.textContent = "✦ " + o.b.textContent;
+    burst.style.left = o.x + "px";
+    burst.style.top = o.y + "px";
+    stage.append(burst);
+    setTimeout(() => burst.remove(), 680);
     if (!started) {
       practice = true;
       status("Nice! Starting now…");
@@ -201,6 +228,7 @@ async function blast(mode, live) {
     $(".close").onclick = home;
   }
   function pause() {
+    fx.hush();
     if (!activeFrame || paused) return;
     modal("Paused", "<p>Take a break.</p>", [
       [
@@ -237,7 +265,7 @@ async function blast(mode, live) {
       media = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: "user", width: { ideal: 960 } },
         audio: {
-          echoCancellation: false,
+          echoCancellation: true,
           noiseSuppression: false,
           autoGainControl: false,
         },
@@ -352,13 +380,17 @@ async function blast(mode, live) {
           return;
         }
       if (started) {
+        const before = Math.ceil(left);
         left -= dt;
+        if (left > 0 && Math.ceil(left) !== before) fx.play("tick");
         if (left <= 0) {
           finish();
           return;
         }
         $("#clock").textContent =
-          "00:" + String(Math.ceil(left)).padStart(2, "0").replace("60", "59");
+          Math.ceil(left) === 60
+            ? "01:00"
+            : "00:" + String(Math.ceil(left)).padStart(2, "0");
         spawn -= dt;
         if (spawn <= 0) {
           let count = Math.min(

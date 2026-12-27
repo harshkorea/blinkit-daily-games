@@ -210,6 +210,7 @@ function shelf() {
   list.onpointerup = () => (origin = null);
 }
 function route() {
+  fx.hush();
   clean();
   clean = () => {};
   dialog.close();
@@ -232,6 +233,24 @@ function route() {
     save("glass-date", today());
     main.innerHTML =
       '<iframe title="Hydration tracker" src="hydration/"></iframe>';
+    $("iframe").addEventListener("load", (e) => {
+      const doc = e.target.contentDocument;
+      doc.addEventListener(
+        "click",
+        (event) => {
+          const glass = event.target.closest(".glass-card");
+          if (glass || event.target.closest("#resetButton")) {
+            fx.unlock();
+            fx.play(
+              glass?.getAttribute("aria-pressed") === "false"
+                ? "water"
+                : "drain",
+            );
+          }
+        },
+        true,
+      );
+    });
     tick(() => {
       if (get("hydration-tracker-completed-glasses", []).length === 8) done();
     }, 250);
@@ -294,6 +313,7 @@ function match() {
   tick(() => {
     if (total < 8) {
       time++;
+      fx.play("tick");
       stats();
     }
   }, 1000);
@@ -301,6 +321,7 @@ function match() {
     (b, i) =>
       (b.onclick = () => {
         if (lock || first === i || b.disabled) return;
+        fx.play("flip");
         b.innerHTML = fruit(deck[i]);
         b.className = "open";
         if (first === null) {
@@ -317,6 +338,7 @@ function match() {
         } else {
           lock = true;
           setTimeout(() => {
+            if (id === session) fx.play("flip");
             for (let n of [a, b]) {
               n.className = "";
               n.textContent = "b";
@@ -332,12 +354,14 @@ function match() {
     '<button onclick="route()">Restart</button><button id=peek>Peek for 2 seconds</button>';
   $("#peek").onclick = () => {
     if (lock) return;
+    fx.play("flip");
     lock = true;
     cards.forEach((n, i) => {
       if (!n.disabled) n.innerHTML = fruit(deck[i]);
     });
     setTimeout(() => {
       cards.forEach((n, i) => {
+        if (id === session && i === 0) fx.play("flip");
         if (!n.disabled && first !== i) n.textContent = "b";
       });
       lock = false;
@@ -406,9 +430,11 @@ function sudoku() {
   }
   function input(k) {
     if (k === "Undo") {
+      if (undo.length) fx.play("pencil");
       if (undo.length) [idx, vals, pencil] = undo.pop();
     } else if (k.startsWith("Notes")) notes = !notes;
     else if (q[idx] === "0") {
+      fx.play("pencil");
       undo.push([idx, vals.slice(), pencil.slice()]);
       if (notes && /^[1-9]$/.test(k) && vals[idx] === "0")
         pencil[idx] = pencil[idx].includes(k)
@@ -484,7 +510,8 @@ function spot(s = 0) {
   btns.forEach(
     (b, i) =>
       (b.onclick = () => {
-        if (reveal) return;
+        if (reveal || found.has(i)) return;
+        fx.play("spot");
         found.add(i);
         b.className = "found";
         status(found.size + " of 5 found");
@@ -620,7 +647,8 @@ function paint(i) {
             parseInt(c.slice(1, 3), 16)) >>>
           0,
         stack = [start];
-      if (to === old) return;
+      if (to === old || lines[4 * start + 3] > 35) return;
+      fx.play("pencil");
       while (stack.length) {
         let j = stack.pop();
         if (v[j] !== old || lines[4 * j + 3] > 35) continue;
@@ -640,6 +668,7 @@ function paint(i) {
     b.lineWidth = $("input[type=range]").value;
     b.lineCap = b.lineJoin = "round";
     b.beginPath();
+    fx.play("scrub");
     b.moveTo(x, y);
     b.lineTo(x + 0.1, y);
     b.stroke();
@@ -647,6 +676,7 @@ function paint(i) {
   };
   canvas.onpointermove = (e) => {
     if (down) {
+      fx.play("scrub");
       b.lineTo(...xy(e));
       b.stroke();
       draw();
@@ -764,6 +794,7 @@ function maze() {
     let v = trail.at(-1),
       u = v + d;
     if (!edges.has(Math.min(v, u) + "-" + Math.max(v, u))) return;
+    fx.play("ting");
     if (trail.at(-2) === u) trail.pop();
     else trail.push(u);
     if (clues.includes(u) && !got.includes(u)) got.push(u);
@@ -876,6 +907,7 @@ function lockGame(digits) {
             $("#msg").textContent = "Check the three highlighted values.";
             return;
           }
+          fx.play("lock");
           if (++i === 4) {
             i = 3;
             done();
@@ -893,6 +925,7 @@ function lockGame(digits) {
   }
   function turn(r, v) {
     let n = r === 2 ? 10 : 26;
+    if (v) fx.play("ting");
     pos[r] = (pos[r] + n + v) % n;
     render();
   }
@@ -909,3 +942,168 @@ function lockGame(digits) {
   };
   render();
 }
+
+// Shared game effects. Audio is synthesised locally after user activation.
+const fx = (() => {
+  let ctx,
+    output,
+    noise,
+    enabled = get("daily-sound", true);
+  const voices = new Set(),
+    last = new Map();
+  const button = document.createElement("button");
+  button.id = "sound";
+  $("#help").before(button);
+  function display() {
+    button.setAttribute("aria-pressed", String(enabled));
+    button.title = enabled ? "Mute game sounds" : "Enable game sounds";
+    button.setAttribute("aria-label", button.title);
+    button.innerHTML =
+      '<svg width="21" height="21" style="vertical-align:middle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9h4l5-5v16l-5-5H3Z"/><path d="' +
+      (enabled ? "M16 8q4 4 0 8M19 5q7 7 0 14" : "M16 9l6 6m0-6-6 6") +
+      '"/></svg>';
+    button.style.color = enabled ? "#08773c" : "#64746a";
+    button.style.padding = "10px";
+  }
+  function unlock() {
+    if (!enabled || !window.AudioContext) return;
+    try {
+      if (!ctx) {
+        ctx = new AudioContext();
+        output = ctx.createGain();
+        output.gain.value = 0.52;
+        output.connect(ctx.destination);
+        noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+        const a = noise.getChannelData(0);
+        for (let i = 0; i < a.length; i++) a[i] = Math.random() * 2 - 1;
+      }
+      if (ctx.state === "suspended") ctx.resume().catch(() => {});
+    } catch {
+      enabled = false;
+      display();
+    }
+  }
+  function hush() {
+    for (const s of voices) s.stop();
+    voices.clear();
+    last.clear();
+  }
+  function voice(type, hz, end, duration, volume, delay = 0, attack = 0.004) {
+    const s =
+      type === "noise" ? ctx.createBufferSource() : ctx.createOscillator();
+    const t = ctx.currentTime + delay,
+      env = ctx.createGain();
+    let freq;
+    if (type === "noise") {
+      s.buffer = noise;
+      const filter = ctx.createBiquadFilter();
+      filter.type = "bandpass";
+      filter.Q.value = 0.85;
+      s.connect(filter).connect(env);
+      freq = filter.frequency;
+    } else {
+      s.type = type;
+      freq = s.frequency;
+      s.connect(env);
+    }
+    freq.setValueAtTime(hz, t);
+    freq.exponentialRampToValueAtTime(end, t + duration);
+    env.gain.setValueAtTime(0.0001, t);
+    env.gain.linearRampToValueAtTime(volume, t + attack);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + duration);
+    env.connect(output);
+    voices.add(s);
+    s.onended = () => {
+      voices.delete(s);
+      env.disconnect();
+      s.disconnect();
+    };
+    s.start(t, type === "noise" ? Math.random() * 0.36 : 0);
+    s.stop(t + duration + 0.005);
+  }
+  function play(kind) {
+    if (!ctx || !enabled || paused || document.hidden) return;
+    let now = performance.now(),
+      gap =
+        { scrub: 54, rain: 165, snow: 145, flip: 40, tick: 650 }[kind] || 22;
+    if (now - (last.get(kind) ?? -Infinity) < gap) return;
+    last.set(kind, now);
+    const hiss = (...a) => voice("noise", ...a),
+      tone = (...a) => voice("sine", ...a);
+    switch (kind) {
+      case "pop":
+        hiss(4600, 520, 0.16, 0.76);
+        tone(485, 66, 0.185, 0.52);
+        hiss(900, 180, 0.2, 0.42, 0.012);
+        break;
+      case "rain":
+        hiss(1700, 460, 0.31, 0.32, 0, 0.052);
+        tone(520, 215, 0.22, 0.054, 0.01, 0.042);
+        break;
+      case "snow":
+        hiss(900, 380, 0.34, 0.46, 0, 0.04);
+        hiss(4400, 1900, 0.23, 0.15, 0.05, 0.03);
+        break;
+      case "flip":
+        hiss(950, 6200, 0.148, 0.41, 0, 0.036);
+        hiss(1200, 560, 0.077, 0.38, 0.078);
+        tone(218, 100, 0.065, 0.125, 0.078);
+        break;
+      case "scrub":
+        hiss(2150 + Math.random() * 1100, 980, 0.119, 0.23, 0, 0.018);
+        break;
+      case "spot":
+      case "pencil":
+        hiss(3700, 1380, 0.145, 0.32, 0, 0.014);
+        hiss(1700, 3900, 0.12, 0.21, 0.067, 0.017);
+        if (kind === "spot") tone(928, 946, 0.18, 0.105, 0.092);
+        break;
+      case "ting":
+        tone(1230, 1226, 0.26, 0.19);
+        tone(2465, 2460, 0.115, 0.046);
+        break;
+      case "lock":
+        tone(990, 990, 0.23, 0.19);
+        tone(1440, 1440, 0.3, 0.18, 0.104);
+        break;
+      case "tick":
+        hiss(3700, 1600, 0.033, 0.13);
+        tone(920, 610, 0.047, 0.064);
+        break;
+      case "water":
+      case "drain":
+        for (let j = 0; j < 4; j++) {
+          let f = 385 + Math.random() * 580;
+          tone(
+            f,
+            kind === "water" ? f * 1.7 : f * 0.65,
+            0.124,
+            0.165,
+            j * 0.063,
+            0.009,
+          );
+        }
+        hiss(1800, 480, 0.41, 0.15, 0, 0.06);
+        break;
+    }
+  }
+  button.onclick = () => {
+    enabled = !enabled;
+    try {
+      save("daily-sound", enabled);
+    } catch {}
+    display();
+    if (enabled) {
+      unlock();
+      play("ting");
+    } else hush();
+  };
+  for (const e of ["pointerdown", "keydown", "click"])
+    document.addEventListener(e, unlock, true);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) hush();
+  });
+  window.addEventListener("pagehide", hush);
+  display();
+  return { play, hush, unlock };
+})();
