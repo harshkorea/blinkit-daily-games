@@ -23,5 +23,52 @@
     <script src="assets.js"></script>
     <script src="app.js?v=air2"></script>
     <script src="balloons.js?v=air2"></script>
+    <style>
+      #fingerMode.guided {box-shadow:0 0 0 3px white,0 0 0 6px #ffcd28}
+      #gestureTip {position:fixed;z-index:50;box-sizing:border-box;width:min(318px,calc(100vw - 28px));background:#103d2a;color:white;border-radius:18px;padding:18px 18px 16px;box-shadow:0 10px 30px #0a301d30;font:15px/1.45 Inter,Arial,sans-serif}
+      #gestureTip::before {content:"";position:absolute;top:-7px;left:var(--arrow);width:16px;height:16px;background:inherit;transform:translateX(-50%) rotate(45deg)}
+      #gestureTip strong {display:block;color:#ffdc49;font-size:17px;padding-right:24px;margin-bottom:6px}
+      #gestureTip button {position:absolute;right:4px;top:4px;background:transparent;color:white;padding:0;width:42px;height:42px;font-size:23px;font-weight:400}
+      #gestureTip button:hover {background:#ffffff19}
+      @media(prefers-reduced-motion:no-preference){#gestureTip{animation:tipIn .24s ease-out both}@keyframes tipIn{from{opacity:0;transform:translateY(-6px)}}}
+    </style>
+    <script>
+      window.addEventListener("load", () => {
+        if (location.hash.length > 1 || document.querySelector("dialog[open]")) return;
+        const button = document.getElementById("fingerMode");
+        if (!button || button.getAttribute("aria-pressed") === "true") return;
+        const tip = document.createElement("aside");
+        tip.id = "gestureTip";
+        tip.setAttribute("aria-label","Fingertip controls");
+        tip.innerHTML = '<strong>Try fingertip controls</strong><span id="gestureInfo">Control all 7 games with hand gestures. Select Fingertip to turn on your camera, then point and pinch. Mouse and touch work too.</span><button aria-label="Dismiss fingertip tip">×</button>';
+        button.classList.add("guided");
+        button.setAttribute("aria-describedby","gestureInfo");
+        button.after(tip);
+        function place() {
+          const r = button.getBoundingClientRect(), mid = r.left + r.width / 2;
+          const left = Math.max(14, Math.min(mid-tip.offsetWidth/2, innerWidth-tip.offsetWidth-14));
+          tip.style.left = left+"px";
+          tip.style.top = (r.bottom+19)+"px";
+          tip.style.setProperty("--arrow",(mid-left)+"px");
+        }
+        const events = new AbortController();
+        function closeTip() {
+          events.abort();
+          if (tip.contains(document.activeElement)) button.focus({preventScroll:true});
+          tip.remove();
+          button.classList.remove("guided");
+          button.removeAttribute("aria-describedby");
+        }
+        const opts = {signal:events.signal};
+        place();
+        window.addEventListener("resize",place,opts);
+        window.addEventListener("hashchange",closeTip,opts);
+        window.addEventListener("scroll",closeTip,opts);
+        window.addEventListener("keydown",e=>{if(e.key==="Escape")closeTip()},opts);
+        document.addEventListener("click",e=>{
+          if(!tip.contains(e.target) || e.target.closest("button"))closeTip();
+        },{...opts,capture:true});
+      },{once:true});
+    </script>
   </body>
 </html>
