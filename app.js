@@ -755,12 +755,14 @@ function maze() {
     got = [];
   layout(
     "Find the island",
-    "Use the arrow keys or tap an open path. Collect four clues and reach X.",
+    "Use the controller, arrow keys or tap an open path. Collect four clues and reach X.",
     '<div class="maze paper"></div>',
   );
   $("#tools").innerHTML =
-    "<div class=arrows>" +
-    ["↑", "←", "↓", "→"].map((c) => "<button>" + c + "</button>").join("") +
+    '<div class="arrows" role="group" aria-label="Maze controller">' +
+    ["up", "left", "down", "right"].map(dir =>
+      `<button type="button" class="move-${dir}" aria-label="Move ${dir}"></button>`
+    ).join("") +
     '</div><button onclick="route()">Restart</button>';
   function render() {
     let cur = trail.at(-1);

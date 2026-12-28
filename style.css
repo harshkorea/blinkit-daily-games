@@ -494,10 +494,64 @@ aside h1 {
   height: 34px;
   border-radius: 50%;
 }
-.arrows {
+
+#tools:has(.arrows) {
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
+  gap: 16px;
 }
+.arrows {
+  --pad: clamp(146px, 15vw, 176px);
+  width: var(--pad);
+  height: var(--pad);
+  position: relative;
+  isolation: isolate;
+}
+.arrows::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: #20372e;
+  clip-path: polygon(31% 0,69% 0,69% 31%,100% 31%,100% 69%,69% 69%,69% 100%,31% 100%,31% 69%,0 69%,0 31%,31% 31%);
+}
+#tools .arrows button {
+  position: absolute;
+  inset: 3% auto auto 34%;
+  width: 32%;
+  height: 45%;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: linear-gradient(white,#e5ece8);
+  color: #496059;
+  clip-path: polygon(0 0,100% 0,100% 64%,50% 100%,0 64%);
+  transform-origin: 50% 104.4444%;
+  transform: rotate(var(--turn,0deg));
+  touch-action: manipulation;
+}
+.move-left { --turn: -90deg }
+.move-down { --turn: 180deg }
+.move-right { --turn: 90deg }
+.arrows button::after {
+  content: "";
+  position: absolute;
+  inset: 20% 46% 37%;
+  background: currentColor;
+  border-radius: 5px;
+}
+#tools .arrows button:is(:hover,:focus-visible,.hovering) {
+  background: #d5f6d8;
+  color: #00773d;
+}
+#tools .arrows button:active {
+  background: #ffcf12;
+  color: #183125;
+}
+
 iframe {
   border: none;
   width: 100%;
